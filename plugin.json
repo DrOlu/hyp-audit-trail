@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "hyp.audit-trail",
+	"version": "0.2.1",
+	"title": "Audit trail",
+	"description": "An append-only, hash-chained audit trail: agents and people record what they did, and anyone with Read sees the trail and verifies the chain."
+}

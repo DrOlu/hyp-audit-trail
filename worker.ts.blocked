@@ -1,0 +1,93 @@
+// The trail's agent tools: make a trail, record an entry, read the newest entries, verify the chain.
+import { agentTool, arr, defineFacet, int, obj, opt, str, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { chord } from "@earendil-works/pi-roam/v1/worker";
+import {
+	answered,
+	defineTool,
+	getThingWith,
+	MAKER_NOTE,
+	makeAsAgents,
+	type SessionObjects,
+	thingTools,
+	WORKSPACE_FROM,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { AuditEntry, TrailId, TrailKind, TrailVerify } from "./contract.ts";
+
+/** Where a trail's id comes from, as the tools' descriptions say it. */
+const TRAIL_FROM = `\`trail\` from ${agentTool(Workspace.name, "things")} or a make's answer`;
+
+export default defineFacet((_host, self) => {
+	thingTools(self, TrailKind, {
+		description: "Audit trails: append-only, hash-chained lists of who did what.",
+		tools: ({ here }) => [make(here), record(), entries(), verify()],
+	});
+});
+
+/** hyp__audit_trail__trail__make: a trail in the session, or in a place. */
+function make(here: SessionObjects["here"]) {
+	return defineTool({
+		name: "make",
+		description: `Makes an audit trail in your session, or in a place (${WORKSPACE_FROM}), called \`name\`. Answers \`{ trail }\`. ${MAKER_NOTE}`,
+		parameters: obj({ workspace: opt(WorkspaceId), name: str({ min: 1, max: 200 }) }),
+		structuredOutputSchema: obj({ trail: TrailId }),
+		execute: async ({ workspace, name }, _api, context) =>
+			answered({
+				trail: await chord((ctx) => makeAsAgents(here, workspace, TrailKind, { name, input: {} }, ctx), context),
+			}),
+	});
+}
+
+/** hyp__audit_trail__trail__record: appends one entry. */
+function record() {
+	return defineTool({
+		name: "record",
+		description: `Appends one audit entry (\`action\`, optional \`subject\` and \`detail\`, optional \`actor\` — your own name when left out) to a trail you may record in (${TRAIL_FROM}). Answers the entry written. Never pass a secret in \`detail\`.`,
+		parameters: obj({
+			trail: TrailId,
+			action: str({ min: 1, max: 200 }),
+			subject: opt(str({ max: 200 })),
+			detail: opt(str({ max: 2000 })),
+			actor: opt(str({ max: 120 })),
+		}),
+		structuredOutputSchema: AuditEntry,
+		execute: async ({ trail, ...input }, _api, context) =>
+			answered(
+				await chord(
+					async (ctx) => (await getThingWith(TrailKind, trail, "write", ctx)).record(input, ctx),
+					context,
+				),
+			),
+	});
+}
+
+/** hyp__audit_trail__trail__entries: the newest entries of a trail. */
+function entries() {
+	return defineTool({
+		name: "entries",
+		description: `Reads the newest entries of an audit trail you may read (${TRAIL_FROM}). Answers \`{ count, entries }\` (newest first, at most \`limit\`, 20 by default).`,
+		parameters: obj({ trail: TrailId, limit: opt(int({ min: 1, max: 100 })) }),
+		structuredOutputSchema: obj({ count: int(), entries: arr(AuditEntry) }),
+		execute: async ({ trail, limit }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const trailRef = await getThingWith(TrailKind, trail, "read", ctx);
+					const all = trailRef.entries.value;
+					return { count: all.length, entries: [...all].reverse().slice(0, limit ?? 20) };
+				}, context),
+			),
+	});
+}
+
+/** hyp__audit_trail__trail__verify: re-hashes the chain. */
+function verify() {
+	return defineTool({
+		name: "verify",
+		description: `Re-hashes the whole chain of an audit trail you may read (${TRAIL_FROM}) and answers whether it is intact: \`{ ok, count, brokenAt? }\`.`,
+		parameters: obj({ trail: TrailId }),
+		structuredOutputSchema: TrailVerify,
+		execute: async ({ trail }, _api, context) =>
+			answered(
+				await chord(async (ctx) => (await getThingWith(TrailKind, trail, "read", ctx)).verify({}, ctx), context),
+			),
+	});
+}
