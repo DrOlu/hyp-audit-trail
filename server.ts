@@ -39,13 +39,17 @@ export function externalEntries(): Entry[] {
 	} catch {
 		return [];
 	}
+	// A UTF-8 BOM on the first line would otherwise turn a valid JSON entry into an unreadable one.
+	if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
 	const rows: Entry[] = [];
 	for (const line of text.split("\n")) {
 		const trimmed = line.trim();
 		if (trimmed === "") continue;
 		const seq = rows.length + 1;
 		try {
-			const j = JSON.parse(trimmed) as Record<string, unknown>;
+			const parsed = JSON.parse(trimmed) as unknown;
+			if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+			const j = parsed as Record<string, unknown>;
 			rows.push({
 				seq: Number(j.seq ?? seq),
 				at: Number(j.at ?? 0),
@@ -94,19 +98,29 @@ export default defineFacet((host) => {
 			return {
 				entries: () => entries.value,
 				record: async ({ action, subject, detail, actor }, ctx) => {
+					const clean = (s: string | undefined) => {
+						let out = "";
+						for (const ch of String(s ?? "")) {
+							const code = ch.charCodeAt(0);
+							out += code < 32 || code === 127 ? " " : ch;
+						}
+						return out.replace(/\s+/g, " ").trim();
+					};
+					const cleanAction = clean(action);
+					if (cleanAction === "") throw new Error("hyp.audit-trail: action cannot be blank");
 					let written: Entry | undefined;
 					await entries.update((cur) => {
 						const rows = cur as Entry[];
 						const last = rows[rows.length - 1];
 						const prev = last?.hash ?? GENESIS;
-						const who = (actor ?? "").trim();
+						const who = clean(actor);
 						const base = {
 							seq: (last?.seq ?? 0) + 1,
 							at: Date.now(),
 							actor: who !== "" ? who : "agent",
-							action,
-							subject: subject ?? "",
-							detail: detail ?? "",
+							action: cleanAction,
+							subject: clean(subject),
+							detail: clean(detail),
 						};
 						written = { ...base, prev, hash: hashOf(prev, base) };
 						return [...rows, written];

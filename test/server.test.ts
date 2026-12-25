@@ -79,7 +79,7 @@ it("joins the entries other tools append to the audit file and verifies their ch
 	const dir = mkdtempSync(join(tmpdir(), "hyp-audit-"));
 	const file = join(dir, "events.jsonl");
 	const rows = chained();
-	writeFileSync(file, rows.map((e) => JSON.stringify(e)).join("\n") + "\n");
+	writeFileSync(file, `${rows.map((e) => JSON.stringify(e)).join("\n")}\n`);
 	process.env.OLU_AUDIT_EVENTS = file;
 	const ann = await k.person("Ann");
 	const trail = await k.thingIn(k.pi);
@@ -100,7 +100,7 @@ it("reports a broken audit file chain", async () => {
 	const rows = chained();
 	// Tamper: change the second entry's detail so its hash no longer matches.
 	rows[1] = { ...rows[1]!, detail: "tampered" };
-	writeFileSync(file, rows.map((e) => JSON.stringify(e)).join("\n") + "\n");
+	writeFileSync(file, `${rows.map((e) => JSON.stringify(e)).join("\n")}\n`);
 	process.env.OLU_AUDIT_EVENTS = file;
 	const ann = await k.person("Ann");
 	const trail = await k.thingIn(k.pi);
@@ -136,5 +136,43 @@ it("marks an unreadable audit file line broken and shows it in the feed", async 
 		assert.equal(v.brokenAt, 1);
 		const feed = await ref.feed!({}, ctx);
 		assert.equal(feed[0]?.action, "(unreadable line)");
+	});
+});
+
+it("rejects a whitespace-only action and records a one-line, hashed entry", async () => {
+	const ann = await k.person("Ann");
+	const trail = await k.thingIn(k.pi);
+	await k.role(k.pi, trail, { kind: "person", person: ann.person }, "participant");
+	await k.holding(ann, k.pi, trail, async (ref, ctx) => {
+		await assert.rejects(() => ref.record!({ action: "   " }, ctx), /action cannot be blank/);
+		const e = await ref.record!({ action: "  ask\nnow ", detail: "line one\nline two\tvalue" }, ctx);
+		assert.equal(e.action, "ask now");
+		assert.equal(e.detail, "line one line two value");
+		await until(ref.entries!, (rows) => rows.length === 1, within("the entries", ctx));
+		const v = await ref.verify!({}, ctx);
+		assert.equal(v.ok, true);
+		assert.equal(v.count, 1);
+	});
+});
+
+it("reads an external audit file with a UTF-8 BOM and rejects a non-object line", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "hyp-audit-bom-"));
+	const file = join(dir, "events.jsonl");
+	const rows = chained();
+	writeFileSync(file, `\ufeff${rows.map((e) => JSON.stringify(e)).join("\n")}\n`);
+	process.env.OLU_AUDIT_EVENTS = file;
+	const ann = await k.person("Ann");
+	const trail = await k.thingIn(k.pi);
+	await k.role(k.pi, trail, { kind: "person", person: ann.person }, "viewer");
+	await k.holding(ann, k.pi, trail, async (ref, ctx) => {
+		const v = await ref.verify!({}, ctx);
+		assert.equal(v.ok, true);
+		assert.equal(v.count, 2);
+	});
+	writeFileSync(file, `${JSON.stringify(rows[0])}\n[1,2,3]\n`);
+	await k.holding(ann, k.pi, trail, async (ref, ctx) => {
+		const v = await ref.verify!({}, ctx);
+		assert.equal(v.ok, false);
+		assert.equal(v.brokenAt, 2);
 	});
 });

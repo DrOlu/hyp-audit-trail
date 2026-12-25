@@ -1,3 +1,10 @@
+## [0.2.2] - 2026-12-25
+
+- **Audit fixes**: `record` rejects a whitespace-only action and records single-line, control-character-cleaned fields,
+  preventing newline injection and ambiguous field boundaries. `externalEntries` strips a UTF-8 BOM and treats
+  non-object JSON lines as unreadable instead of creating blank entries.
+- Tests: one-line/blank-action records, BOM and non-object external lines.
+
 ## [0.2.1] - 2026-12-23
 
 - **Audit fixes**: a blank `actor` on `record` falls back to `agent`; the record form keeps what was typed when
