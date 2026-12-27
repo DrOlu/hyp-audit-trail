@@ -155,6 +155,41 @@ it("rejects a whitespace-only action and records a one-line, hashed entry", asyn
 	});
 });
 
+it("reports an unreadable audit path as broken instead of treating it as an empty trail", async () => {
+	process.env.OLU_AUDIT_EVENTS = mkdtempSync(join(tmpdir(), "hyp-audit-dir-"));
+	const ann = await k.person("Ann");
+	const trail = await k.thingIn(k.pi);
+	await k.role(k.pi, trail, { kind: "person", person: ann.person }, "viewer");
+	await k.holding(ann, k.pi, trail, async (ref, ctx) => {
+		const v = await ref.verify!({}, ctx);
+		assert.equal(v.ok, false);
+		assert.equal(v.brokenAt, 1);
+		const feed = await ref.feed!({}, ctx);
+		assert.equal(feed[0]?.action, "(unreadable audit file)");
+	});
+});
+
+it("keeps malformed external numbers schema-safe and still reports the chain broken", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "hyp-audit-num-"));
+	const file = join(dir, "events.jsonl");
+	writeFileSync(
+		file,
+		`${JSON.stringify({ seq: "not-a-number", at: "bad", actor: "a", action: "x", subject: "", detail: "", prev: "", hash: "" })}\n`,
+	);
+	process.env.OLU_AUDIT_EVENTS = file;
+	const ann = await k.person("Ann");
+	const trail = await k.thingIn(k.pi);
+	await k.role(k.pi, trail, { kind: "person", person: ann.person }, "viewer");
+	await k.holding(ann, k.pi, trail, async (ref, ctx) => {
+		const feed = await ref.feed!({}, ctx);
+		assert.equal(feed[0]?.seq, 1);
+		assert.equal(feed[0]?.at, 0);
+		const v = await ref.verify!({}, ctx);
+		assert.equal(v.ok, false);
+		assert.equal(v.brokenAt, 1);
+	});
+});
+
 it("reads an external audit file with a UTF-8 BOM and rejects a non-object line", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "hyp-audit-bom-"));
 	const file = join(dir, "events.jsonl");

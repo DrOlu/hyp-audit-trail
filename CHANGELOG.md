@@ -1,3 +1,12 @@
+## [0.2.3] - 2026-12-27
+
+- **Chain and state fixes**: an unreadable audit path is reported as a broken trail instead of verifying as an empty one;
+  malformed external numbers stay schema-safe (finite integers/strings) and still fail verification; control characters
+  (including C1/Cs) are cleaned on record. The trail view clears a stale verdict when recording, drops the old combined
+  feed while reloading, and keeps live entries visible if the feed reload fails; record inputs gained accessible labels and
+  contract length limits.
+- Tests: unreadable path, malformed numeric external entry, verdict reset on record.
+
 ## [0.2.2] - 2026-12-25
 
 - **Audit fixes**: `record` rejects a whitespace-only action and records single-line, control-character-cleaned fields,

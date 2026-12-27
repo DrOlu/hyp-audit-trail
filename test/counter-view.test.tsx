@@ -77,3 +77,15 @@ it("draws the entries, verifies the chain, and is gone without a tick", async ()
 	await waitFor(() => assert.ok(page.screen.queryByText("Chain intact") === null));
 	assert.deepEqual(page.errors, []);
 });
+
+it("clears a previous verdict when a new entry is recorded", async () => {
+	await page.screen.findByText("2");
+	await page.user.click(await page.screen.findByRole("button", { name: "Verify chain" }));
+	await page.screen.findByText("Chain intact");
+	const action = await page.screen.findByPlaceholderText("Action");
+	await page.user.type(action, "note");
+	await page.user.click(await page.screen.findByRole("button", { name: "Record entry" }));
+	await waitFor(() => assert.ok(page.screen.queryByText("Chain intact") === null));
+	assert.equal((action as HTMLInputElement).value, "");
+	assert.deepEqual(page.errors, []);
+});

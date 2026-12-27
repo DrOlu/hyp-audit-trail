@@ -31,18 +31,32 @@ export function auditFile(): string {
 	return process.env.OLU_AUDIT_EVENTS ?? join(homedir(), ".config", "pi", "hyp-audit", "events.jsonl");
 }
 
-/** The audit file's entries, as they are written (an unreadable line is kept as a broken entry). */
+/** The audit file's entries, as they are written (an unreadable line or file is kept as a broken entry). */
 export function externalEntries(): Entry[] {
 	let text = "";
 	try {
 		text = readFileSync(auditFile(), "utf8");
-	} catch {
-		return [];
+	} catch (e) {
+		// A missing audit file is simply empty; any other read failure is reported as a broken entry rather than
+		// silently verifying an unreadable trail as intact.
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+		return [
+			{
+				seq: 1,
+				at: 0,
+				actor: "",
+				action: "(unreadable audit file)",
+				subject: "",
+				detail: String(e instanceof Error ? e.message : "").slice(0, 200),
+				prev: "",
+				hash: "",
+			},
+		];
 	}
 	// A UTF-8 BOM on the first line would otherwise turn a valid JSON entry into an unreadable one.
 	if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
 	const rows: Entry[] = [];
-	for (const line of text.split("\n")) {
+	for (const line of text.split(/\r?\n/)) {
 		const trimmed = line.trim();
 		if (trimmed === "") continue;
 		const seq = rows.length + 1;
@@ -50,9 +64,13 @@ export function externalEntries(): Entry[] {
 			const parsed = JSON.parse(trimmed) as unknown;
 			if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
 			const j = parsed as Record<string, unknown>;
+			// Keep every field inside the schema (finite integers and strings). A malformed number still breaks the
+			// chain in verifyChain, but feed() stays serializable instead of emitting NaN/null.
+			const rawSeq = Number(j.seq ?? seq);
+			const rawAt = Number(j.at ?? 0);
 			rows.push({
-				seq: Number(j.seq ?? seq),
-				at: Number(j.at ?? 0),
+				seq: Number.isInteger(rawSeq) ? rawSeq : seq,
+				at: Number.isFinite(rawAt) ? Math.trunc(rawAt) : 0,
 				actor: String(j.actor ?? ""),
 				action: String(j.action ?? ""),
 				subject: String(j.subject ?? ""),
@@ -98,14 +116,11 @@ export default defineFacet((host) => {
 			return {
 				entries: () => entries.value,
 				record: async ({ action, subject, detail, actor }, ctx) => {
-					const clean = (s: string | undefined) => {
-						let out = "";
-						for (const ch of String(s ?? "")) {
-							const code = ch.charCodeAt(0);
-							out += code < 32 || code === 127 ? " " : ch;
-						}
-						return out.replace(/\s+/g, " ").trim();
-					};
+					const clean = (s: string | undefined) =>
+						String(s ?? "")
+							.replace(/[\p{Cc}\p{Cs}]/gu, " ")
+							.replace(/\s+/g, " ")
+							.trim();
 					const cleanAction = clean(action);
 					if (cleanAction === "") throw new Error("hyp.audit-trail: action cannot be blank");
 					let written: Entry | undefined;

@@ -1,6 +1,6 @@
 {
 	"name": "hyp-audit-trail",
-	"version": "0.2.2",
+	"version": "0.2.3",
 	"description": "Pi Roam plugin: an append-only, hash-chained audit trail — entries recorded in Pi and the audit file, verified",
 	"keywords": [
 		"pi-roam",

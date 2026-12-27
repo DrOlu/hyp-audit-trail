@@ -56,18 +56,24 @@ function TrailScreen({ held }: ThingViewProps<typeof TrailKind, ["entries"]>) {
 				<Stack gap="small">
 					<input
 						data-audit-action
+						aria-label={t("action")}
+						maxLength={200}
 						placeholder={t("action")}
 						value={what}
 						onChange={(e) => setWhat(e.currentTarget.value)}
 					/>
 					<input
 						data-audit-subject
+						aria-label={t("subject")}
+						maxLength={200}
 						placeholder={t("subject")}
 						value={subject}
 						onChange={(e) => setSubject(e.currentTarget.value)}
 					/>
 					<input
 						data-audit-detail
+						aria-label={t("detail")}
+						maxLength={2000}
 						placeholder={t("detail")}
 						value={detail}
 						onChange={(e) => setDetail(e.currentTarget.value)}
@@ -84,6 +90,10 @@ function TrailScreen({ held }: ThingViewProps<typeof TrailKind, ["entries"]>) {
 								setWhat("");
 								setSubject("");
 								setDetail("");
+								// A previous verdict was for the old chain. Drop it and fall back to the live entries while
+								// the combined feed reloads, so a failed feed never hides the entry that was just recorded.
+								setVerdict(null);
+								setWhole(null);
 								await load();
 							}
 						}}
@@ -101,6 +111,8 @@ function TrailScreen({ held }: ThingViewProps<typeof TrailKind, ["entries"]>) {
 						if (answer.kind === "done") {
 							const v = answer.value;
 							setVerdict(v.ok ? t("ok") : `${t("broken")} ${v.brokenAt ?? ""}`.trim());
+						} else {
+							setVerdict(null);
 						}
 					}}
 				>
